@@ -137,7 +137,6 @@ The demo site publishes its own credentials on the login page; they are the only
 | `error_user`              | `secret_sauce` |
 | `visual_user`             | `secret_sauce` |
 
-
 ## Running tests in Docker
 
 Prerequisites: Docker Desktop.
@@ -145,3 +144,4 @@ Prerequisites: Docker Desktop.
 ```bash
 docker build -t playwright-demo .
 docker run --rm --ipc=host playwright-demo
+```
