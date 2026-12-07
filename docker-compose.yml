@@ -1,0 +1,15 @@
+services:
+  app:
+    image: nginx:alpine
+    ports:
+      - '3000:80'
+    volumes:
+      - ./demo-app:/usr/share/nginx/html:ro
+
+  tests:
+    build: .
+    depends_on:
+      - app
+    volumes:
+      - ./test-results:/app/test-results
+      - ./playwright-report:/app/playwright-report

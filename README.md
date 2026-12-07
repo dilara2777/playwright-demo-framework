@@ -145,3 +145,10 @@ Prerequisites: Docker Desktop.
 docker build -t playwright-demo .
 docker run --rm --ipc=host playwright-demo
 ```
+
+## Running tests with docker-compose
+
+The project ships with a `docker-compose.yml` that runs the tests next to a small demo app:
+
+```bash
+docker compose up --abort-on-container-exit --exit-code-from tests

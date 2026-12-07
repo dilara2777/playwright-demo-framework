@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "report": "playwright show-report",
     "test": "playwright test",
     "test:debug": "playwright test --debug",
