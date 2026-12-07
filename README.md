@@ -152,3 +152,4 @@ The project ships with a `docker-compose.yml` that runs the tests next to a smal
 
 ```bash
 docker compose up --abort-on-container-exit --exit-code-from tests
+```

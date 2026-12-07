@@ -9,6 +9,7 @@ dist/
 # Python virtual environments
 .venv/
 venv/
+COMMANDS.md
 
 # Python cache
 __pycache__/
