@@ -153,3 +153,16 @@ The project ships with a `docker-compose.yml` that runs the tests next to a smal
 ```bash
 docker compose up --abort-on-container-exit --exit-code-from tests
 ```
+
+## Kubernetes
+
+The demo app can also be deployed to a local Kubernetes cluster (minikube).
+Manifests live in `k8s/`. The Deployment runs 3 replicas of the demo app,
+and the Service exposes it via NodePort.
+
+    minikube start
+    docker build -t demo-app:1.0 ./demo-app
+    minikube image load demo-app:1.0
+    kubectl apply -f k8s/deployment.yaml
+    kubectl apply -f k8s/service.yaml
+    minikube service demo-app
