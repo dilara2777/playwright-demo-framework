@@ -10,6 +10,7 @@
  * Usage: node scripts/ci-summary.mjs <results.json> <ci-summary.json>
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import process from 'node:process';
 
 const [inputPath = 'results.json', outputPath = 'ci-summary.json'] = process.argv.slice(2);
 const report = JSON.parse(readFileSync(inputPath, 'utf8'));
@@ -72,8 +73,8 @@ const summary = {
 };
 
 writeFileSync(outputPath, JSON.stringify(summary, null, 2));
-console.log(
+process.stdout.write(
   `CI summary: ${summary.passed + summary.flaky}/${summary.total} passed ` +
     `(${summary.passRate}%), ${summary.failed} failed, ${summary.flaky} flaky, ` +
-    `${summary.skipped} skipped, ${(totalDurationMs / 1000).toFixed(1)}s of test time`,
+    `${summary.skipped} skipped, ${(totalDurationMs / 1000).toFixed(1)}s of test time\n`,
 );
