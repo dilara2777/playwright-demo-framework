@@ -6,10 +6,64 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
+  # Gate: fail fast before spending CI minutes on the suite.
+  # Checks the environment the tests depend on is actually up,
+  # and works out which tests this change affects.
+  # In a product repo this is where a GraphQL health query, a preview
+  # deployment URL check, or a seed-data check would live.
+  gate:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    outputs:
+      affected: ${{ steps.affected.outputs.affected }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check SauceDemo is reachable
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 https://www.saucedemo.com/)
+          echo "SauceDemo HTTP ${code}"
+          test "${code}" = "200"
+
+      - name: Check JSONPlaceholder API is healthy
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 https://jsonplaceholder.typicode.com/posts/1)
+          echo "JSONPlaceholder HTTP ${code}"
+          test "${code}" = "200"
+
+      - name: Work out affected tests
+        id: affected
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch origin "${{ github.base_ref }}" --depth=50 || true
+            AFFECTED="$(bash scripts/affected-tests.sh "origin/${{ github.base_ref }}")"
+          else
+            AFFECTED="ALL"
+          fi
+          echo "Affected: ${AFFECTED}"
+          echo "affected=${AFFECTED}" >> "${GITHUB_OUTPUT}"
+
   test:
+    needs: [gate]
+    if: needs.gate.outputs.affected != 'NONE'
     timeout-minutes: 30
     runs-on: ubuntu-latest
+    strategy:
+      # Sharding: the suite is split across 3 parallel CI machines.
+      # Inside each shard, tests still run in parallel via workers
+      # (fullyParallel + workers in playwright.config.ts).
+      # fail-fast off so one shard failing does not cancel the others.
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2, 3]
+        shardTotal: [3]
     steps:
       - uses: actions/checkout@v5
 
@@ -24,21 +78,117 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox
 
+      # Static checks only need to run once, not on every shard.
       - name: Typecheck
+        if: matrix.shardIndex == 1
         run: npm run typecheck
 
       - name: Lint
+        if: matrix.shardIndex == 1
         run: npm run lint
 
       - name: Format check
+        if: matrix.shardIndex == 1
         run: npm run format:check
 
-      - name: Run Playwright tests
-        run: npx playwright test
+      - name: Run Playwright tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
+        run: |
+          AFFECTED="${{ needs.gate.outputs.affected }}"
+          if [ "${AFFECTED}" = "ALL" ]; then
+            npx playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+          else
+            echo "Running affected tests only: ${AFFECTED}"
+            npx playwright test ${AFFECTED} --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+          fi
 
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
+          name: blob-report-${{ matrix.shardIndex }}
+          path: blob-report/
+          retention-days: 14
+
+  merge-reports:
+    if: ${{ !cancelled() && needs.gate.outputs.affected != 'NONE' }}
+    needs: [gate, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: actions/download-artifact@v7
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+
+      - name: Merge blob reports into one HTML report
+        run: npx playwright merge-reports --reporter html ./all-blob-reports
+
+      - uses: actions/upload-artifact@v6
+        with:
           name: playwright-report
           path: playwright-report/
           retention-days: 14
+
+  # Report back on the PR, like a human reviewer would:
+  # one comment, updated in place on every run instead of spamming new ones.
+  pr-comment:
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    needs: [gate, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const marker = '<!-- playwright-ci-comment -->';
+            const gate = '${{ needs.gate.result }}';
+            const test = '${{ needs.test.result }}';
+            const affected = '${{ needs.gate.outputs.affected }}';
+            const icon = (result) =>
+              result === 'success' ? '✅' : result === 'skipped' ? '⏭️' : '❌';
+            const body = [
+              marker,
+              '## Playwright CI',
+              '',
+              `| Job | Result |`,
+              `| --- | --- |`,
+              `| Gate (environment health) | ${icon(gate)} ${gate} |`,
+              `| Tests (3 shards, Chromium + Firefox) | ${icon(test)} ${test} |`,
+              '',
+              affected === 'ALL'
+                ? 'Ran the full suite.'
+                : affected === 'NONE'
+                  ? 'No testable files changed, suite skipped.'
+                  : `Ran affected tests only: \`${affected}\``,
+              '',
+              `[Workflow run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}) · HTML report is attached to the run as the \`playwright-report\` artifact.`,
+            ].join('\n');
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find((comment) => comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

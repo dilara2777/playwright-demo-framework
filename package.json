@@ -23,6 +23,9 @@
     "test:debug": "playwright test --debug",
     "test:headed": "playwright test --headed",
     "test:smoke": "playwright test --grep @smoke",
+    "test:network": "playwright test --grep @network",
+    "test:contract": "playwright test --grep @contract",
+    "test:a11y": "playwright test --grep @a11y",
     "test:ui": "playwright test --ui",
     "typecheck": "tsc --noEmit"
   },
