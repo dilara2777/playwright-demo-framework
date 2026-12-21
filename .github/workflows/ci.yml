@@ -129,8 +129,13 @@ jobs:
           pattern: blob-report-*
           merge-multiple: true
 
-      - name: Merge blob reports into one HTML report
-        run: npx playwright merge-reports --reporter html ./all-blob-reports
+      - name: Merge blob reports into HTML + JSON reports
+        run: |
+          PLAYWRIGHT_JSON_OUTPUT_NAME=results.json \
+            npx playwright merge-reports --reporter html,json ./all-blob-reports
+
+      - name: Build CI summary for the PR comment
+        run: node scripts/ci-summary.mjs results.json ci-summary.json
 
       - uses: actions/upload-artifact@v6
         with:
@@ -138,39 +143,144 @@ jobs:
           path: playwright-report/
           retention-days: 14
 
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ci-summary
+          path: ci-summary.json
+          retention-days: 14
+
   # Report back on the PR, like a human reviewer would:
   # one comment, updated in place on every run instead of spamming new ones.
   pr-comment:
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-    needs: [gate, test]
+    needs: [gate, test, merge-reports]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/download-artifact@v7
+        if: needs.gate.outputs.affected != 'NONE'
+        with:
+          name: ci-summary
+          path: .
+
       - uses: actions/github-script@v8
         with:
           script: |
+            const fs = require('fs');
             const marker = '<!-- playwright-ci-comment -->';
             const gate = '${{ needs.gate.result }}';
             const test = '${{ needs.test.result }}';
             const affected = '${{ needs.gate.outputs.affected }}';
             const icon = (result) =>
               result === 'success' ? '✅' : result === 'skipped' ? '⏭️' : '❌';
-            const body = [
-              marker,
-              '## Playwright CI',
-              '',
-              `| Job | Result |`,
-              `| --- | --- |`,
-              `| Gate (environment health) | ${icon(gate)} ${gate} |`,
-              `| Tests (3 shards, Chromium + Firefox) | ${icon(test)} ${test} |`,
-              '',
+            const fmtDuration = (ms) => {
+              const seconds = Math.round(ms / 1000);
+              return seconds < 60
+                ? `${seconds}s`
+                : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+            };
+
+            let summary = null;
+            try {
+              summary = JSON.parse(fs.readFileSync('ci-summary.json', 'utf8'));
+            } catch {
+              summary = null;
+            }
+
+            // Per-job durations from the Actions API (gate + each shard).
+            let jobRows = [];
+            try {
+              const { data } = await github.rest.actions.listJobsForWorkflowRun({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: context.runId,
+                per_page: 100,
+              });
+              jobRows = data.jobs
+                .filter((job) => job.name === 'gate' || job.name.startsWith('test'))
+                .map((job) => {
+                  const duration =
+                    job.started_at && job.completed_at
+                      ? fmtDuration(new Date(job.completed_at) - new Date(job.started_at))
+                      : 'running';
+                  // Job names look like "test (1, 3)"; show "Shard 1/3".
+                  const shardMatch = job.name.match(/\((\d+),\s*(\d+)\)/);
+                  const label =
+                    job.name === 'gate'
+                      ? '🚪 Gate (environment health)'
+                      : shardMatch
+                        ? `🧪 Shard ${shardMatch[1]}/${shardMatch[2]}`
+                        : `🧪 ${job.name}`;
+                  return `| ${label} | ${icon(job.conclusion ?? 'running')} ${job.conclusion ?? 'running'} | ${duration} |`;
+                });
+            } catch {
+              jobRows = [];
+            }
+
+            const lines = [marker, '## 🎭 Playwright CI', ''];
+
+            if (summary) {
+              const headline =
+                summary.failed > 0
+                  ? `❌ **${summary.failed} failed** · ${summary.passed + summary.flaky}/${summary.total} passed (${summary.passRate}%)`
+                  : `✅ **All ${summary.total} tests passed** (${summary.passRate}%)`;
+              lines.push(headline, '');
+              lines.push('| ✅ Passed | ❌ Failed | ⚠️ Flaky | ⏭️ Skipped | 🔁 Retries | ⏱️ Test time |');
+              lines.push('| ---: | ---: | ---: | ---: | ---: | ---: |');
+              lines.push(
+                `| ${summary.passed} | ${summary.failed} | ${summary.flaky} | ${summary.skipped} | ${summary.totalRetries} | ${fmtDuration(summary.totalDurationMs)} |`,
+              );
+              lines.push('');
+            } else if (affected === 'NONE') {
+              lines.push('⏭️ No testable files changed, suite skipped.', '');
+            }
+
+            lines.push('| Job | Result | Duration |', '| --- | --- | ---: |');
+            if (jobRows.length > 0) {
+              lines.push(...jobRows);
+            } else {
+              lines.push(`| 🚪 Gate (environment health) | ${icon(gate)} ${gate} | |`);
+              lines.push(`| 🧪 Tests (3 shards, Chromium + Firefox) | ${icon(test)} ${test} | |`);
+            }
+            lines.push('');
+            lines.push(
               affected === 'ALL'
-                ? 'Ran the full suite.'
+                ? '🌐 Ran the full suite.'
                 : affected === 'NONE'
-                  ? 'No testable files changed, suite skipped.'
-                  : `Ran affected tests only: \`${affected}\``,
+                  ? ''
+                  : `🎯 Ran affected tests only: \`${affected}\``,
+            );
+
+            if (summary && summary.failedTests.length > 0) {
+              lines.push('', `<details><summary>❌ Failed tests (${summary.failedTests.length})</summary>`, '');
+              for (const failed of summary.failedTests) {
+                lines.push(`- **[${failed.project}]** ${failed.title} (retries: ${failed.retries})`);
+                if (failed.error) lines.push(`  \`${failed.error}\``);
+              }
+              lines.push('', '</details>');
+            }
+
+            if (summary && summary.flakyTests.length > 0) {
+              lines.push('', `<details><summary>⚠️ Flaky tests, passed on retry (${summary.flakyTests.length})</summary>`, '');
+              for (const flaky of summary.flakyTests) {
+                lines.push(`- **[${flaky.project}]** ${flaky.title} (passed on attempt ${flaky.retries + 1})`);
+              }
+              lines.push('', '</details>');
+            }
+
+            if (summary && summary.slowestTests.length > 0) {
+              lines.push('', '<details><summary>🐢 Slowest tests</summary>', '');
+              for (const slow of summary.slowestTests) {
+                lines.push(`- **[${slow.project}]** ${slow.title} — ${fmtDuration(slow.durationMs)}`);
+              }
+              lines.push('', '</details>');
+            }
+
+            lines.push(
               '',
               `[Workflow run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}) · HTML report is attached to the run as the \`playwright-report\` artifact.`,
-            ].join('\n');
+            );
+
+            const body = lines.join('\n');
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,

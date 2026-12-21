@@ -9,6 +9,8 @@ A demo end-to-end test automation framework built from scratch in **Playwright +
 
 This is a portfolio demo project written from scratch for learning and demonstration. It is **not** company code and does not contain any proprietary work.
 
+> Interview walkthrough: [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md) explains what was built, in what order to review the code, and how to talk about it. It is kept up to date as the framework grows.
+
 ## Architecture
 
 - **Page Object Model** — `src/pages/`: `LoginPage`, `InventoryPage`, `CartPage`, `CheckoutPage`, with `getByTestId` / `getByRole` locators and methods that read like user actions
@@ -143,7 +145,7 @@ Every push and pull request to `main` runs GitHub Actions (Ubuntu, Node 24) as f
 1. **Gate** — fails fast before the suite starts: checks SauceDemo and the JSONPlaceholder API are reachable (in a product repo this is where a GraphQL health query or preview-URL check would live), and works out which tests the change affects (`scripts/affected-tests.sh`).
 2. **Test** — Chromium and Firefox, sharded across 3 parallel jobs (`--shard=1/3` … `3/3`); inside each shard, tests run in parallel via workers. On pull requests only affected tests run (a `LoginPage` change runs login + accessibility; a docs-only change skips the suite); pushes to `main` always run everything. Typecheck, lint and format check run once on the first shard.
 3. **Merge reports** — each shard uploads a blob report; this job combines them into one HTML report artifact (`playwright-report`, kept 14 days).
-4. **PR comment** — posts one comment on the pull request with gate/test results and a link to the run, updating it in place on every push instead of spamming new comments.
+4. **PR comment** — posts one rich comment on the pull request, updated in place on every push: pass rate, passed/failed/flaky/skipped counts, retry count, test time, per-shard durations, and foldable sections for failed tests, flaky tests (passed on retry) and the slowest tests. Statistics come from `scripts/ci-summary.mjs`, which parses the merged JSON report in the merge job.
 
 Retries stay at 2 in CI on purpose: more retries would hide flaky tests instead of fixing them.
 
