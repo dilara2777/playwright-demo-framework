@@ -30,7 +30,14 @@ function walkSuites(suites, titlePath = []) {
           status: test.status, // expected | unexpected | flaky | skipped
           retries: Math.max(0, results.length - 1),
           durationMs: results.reduce((sum, result) => sum + (result.duration ?? 0), 0),
-          error: last?.error?.message?.split('\n')[0] ?? null,
+          // Playwright errors carry ANSI color codes; strip them so the
+          // PR comment shows readable text instead of escape sequences.
+          error:
+            last?.error?.message
+              // eslint-disable-next-line no-control-regex
+              ?.replace(/\u001b\[[0-9;]*m/g, '')
+              .split('\n')
+              .find((line) => line.trim().length > 0) ?? null,
         });
       }
     }

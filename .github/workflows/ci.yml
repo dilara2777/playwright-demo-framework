@@ -225,10 +225,12 @@ jobs:
               const incomplete = test !== 'success' && summary.failed === 0;
               const headline =
                 summary.failed > 0
-                  ? `❌ **${summary.failed} failed** · ${summary.passed + summary.flaky}/${summary.total} passed (${summary.passRate}%)`
+                  ? `❌ **Failed** · ${summary.failed} failed, ${summary.passed + summary.flaky}/${summary.total} passed (${summary.passRate}%)`
                   : incomplete
-                    ? `❌ **Test run incomplete** · a shard failed outside the tests, statistics below cover only ${summary.total} executed tests`
-                    : `✅ **All ${summary.total} tests passed** (${summary.passRate}%)`;
+                    ? `❌ **Failed** · test run incomplete, a shard failed outside the tests, statistics below cover only ${summary.total} executed tests`
+                    : summary.flaky > 0
+                      ? `⚠️ **Passed with flaky tests** · all ${summary.total} tests passed (${summary.passRate}%), ${summary.flaky} needed a retry`
+                      : `✅ **Passed** · all ${summary.total} tests passed (${summary.passRate}%)`;
               lines.push(headline, '');
               lines.push('| ✅ Passed | ❌ Failed | ⚠️ Flaky | ⏭️ Skipped | 🔁 Retries | ⏱️ Test time |');
               lines.push('| ---: | ---: | ---: | ---: | ---: | ---: |');

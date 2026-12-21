@@ -6,6 +6,7 @@ test('probe: intentionally failing', async () => {
 
 test.skip('probe: intentionally skipped', async () => {});
 
-test('probe: flaky, passes on retry', async ({}, testInfo) => {
+test('probe: flaky, passes on retry', async ({ browserName }, testInfo) => {
+  expect(browserName).toBeTruthy();
   expect(testInfo.retry).toBeGreaterThan(0);
 });
