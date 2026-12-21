@@ -197,6 +197,7 @@ jobs:
               });
               jobRows = data.jobs
                 .filter((job) => job.name === 'gate' || job.name.startsWith('test'))
+                .sort((a, b) => a.name.localeCompare(b.name))
                 .map((job) => {
                   const duration =
                     job.started_at && job.completed_at
