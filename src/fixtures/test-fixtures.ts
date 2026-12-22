@@ -18,7 +18,12 @@ type Fixtures = {
    * Only users who can log in work here (not `lockedOut`).
    */
   currentUser: DemoUserKey;
-  /** Logs in as `currentUser` and lands on the inventory page. */
+  /**
+   * Lands on the inventory page already authenticated.
+   * The standard user's session comes from the setup project
+   * (.auth/user.json, see src/auth/login.ts); other demo users sign in
+   * through the UI here because no saved session exists for them.
+   */
   loggedIn: InventoryPage;
 };
 
@@ -37,12 +42,16 @@ export const test = base.extend<Fixtures>({
   },
   currentUser: ['standard', { option: true }],
   loggedIn: async ({ page, currentUser }, use) => {
-    const login = new LoginPage(page);
-    await login.goto();
-    await login.login(users[currentUser]);
-    // Wait for the inventory page to actually render before handing the
-    // page over: reads like allTextContents() do NOT auto-wait in Playwright.
-    await page.waitForURL('**/inventory.html');
+    if (currentUser === 'standard') {
+      // Session was saved by the setup project and loaded via storageState
+      // in playwright.config.ts. No login form, no clicking.
+      await page.goto('/inventory.html');
+    } else {
+      const login = new LoginPage(page);
+      await login.goto();
+      await login.login(users[currentUser]);
+      await page.waitForURL('**/inventory.html');
+    }
     await use(new InventoryPage(page));
   },
 });

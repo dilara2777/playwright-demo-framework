@@ -2,6 +2,9 @@ import { test, expect } from '../src/fixtures/test-fixtures';
 import { users, DEMO_PASSWORD } from '../src/data/users';
 
 test.describe('Login', () => {
+  // This is the one suite that tests the login form itself, so it must
+  // start logged out even though other projects load a saved session.
+  test.use({ storageState: { cookies: [], origins: [] } });
   test(
     'valid credentials open the inventory page',
     { tag: '@smoke' },

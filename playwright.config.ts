@@ -36,7 +36,9 @@ export default defineConfig({
   forbidOnly: isCI,
   retries: isCI ? 2 : 1,
   workers: isCI ? 2 : undefined,
-  reporter: [['html', { open: 'never' }], ['list']],
+  // In CI each shard writes a blob report; the merge job combines them
+  // into one HTML report. Locally the HTML report is written directly.
+  reporter: isCI ? [['blob'], ['list']] : [['html', { open: 'never' }], ['list']],
   use: {
     baseURL: 'https://www.saucedemo.com',
     // SauceDemo marks elements with `data-test="..."` (not `data-testid`),
@@ -49,12 +51,21 @@ export default defineConfig({
   },
   projects: [
     {
+      // Logs in once and saves the session to .auth/user.json.
+      // Login through the UI is tested separately in tests/login.spec.ts;
+      // every other test reuses this session instead of logging in again.
+      name: 'setup',
+      testMatch: /auth\.setup\.ts/,
+    },
+    {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: { ...devices['Desktop Chrome'], storageState: '.auth/user.json' },
+      dependencies: ['setup'],
     },
     {
       name: 'firefox',
-      use: { ...devices['Desktop Firefox'] },
+      use: { ...devices['Desktop Firefox'], storageState: '.auth/user.json' },
+      dependencies: ['setup'],
     },
   ],
 });
